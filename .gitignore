@@ -177,3 +177,4 @@ data/cardiac
 data/video
 checkpoints/*
 !checkpoints/.gitkeep
+configs/sessions_dropbox.json

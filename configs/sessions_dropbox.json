@@ -1,0 +1,53 @@
+{
+  "window_sec": 20,
+  "min_hr_coverage": 0.8,
+  "sessions": [
+    {
+      "session_id": "partita1_p1",
+      "participant_id": "P1",
+      "match_id": "match_01",
+      "video_paths": [
+        "https://www.dropbox.com/scl/fi/flez9ckdeoy76otexnkc2/camera_A000.mp4?rlkey=782ex2t50vum1fvsjtn0lauwj&st=koo7q5d4&dl=0",
+        "https://www.dropbox.com/scl/fi/svg3qveczp49set9dhk5d/camera_A001.mp4?rlkey=n6wmp58stesiboh2pqhjv4uf7&st=p5wih9sw&dl=0",
+        "https://www.dropbox.com/scl/fi/6rcno8wcjfexqd4mmjvy5/camera_A002.mp4?rlkey=4lkzg2748ely2yw1tj6hx45st&st=xw0sahqy&dl=0"
+      ],
+      "stop_video_index": 2,
+      "stop_time_in_segment": 338.0,
+      "cardiac_paths": [
+        "https://www.dropbox.com/scl/fi/vzrq02i448r65bhixgp38/2026-01-14-08-31-48.fit?rlkey=2vnlpv30ojpk6rdqly2i7uzfn&st=inwm5ub5&dl=0",
+        "https://www.dropbox.com/scl/fi/gj30bmj9vn8qb06dnbpas/2026-01-14-08-44-01.fit?rlkey=vm0apzb0pd17fwkj4984rf1b6&st=dfv65pox&dl=0"
+      ]
+    },
+    {
+      "session_id": "partita1_p2",
+      "participant_id": "P2",
+      "match_id": "match_01",
+      "video_paths": [
+        "https://www.dropbox.com/scl/fi/xwgffmtsc78em2of5ft6b/camera_B_000.mp4?rlkey=j8r9g3fx647o8umexyg6ydvlq&st=xngmo0ou&dl=0",
+        "https://www.dropbox.com/scl/fi/p7q6kazro5rh94equ55rt/camera_B_001.mp4?rlkey=36th6oeunmac2aht8mpmfj6fj&st=3pvxjebp&dl=0",
+        "https://www.dropbox.com/scl/fi/g5gp87cb57xwtnnuisxrl/camera_B_002.mp4?rlkey=gwvwzc8i9u41dbslm1ob55pco&st=8yg7xcmz&dl=0"
+      ],
+      "stop_video_index": 2,
+      "stop_time_in_segment": 332.0,
+      "cardiac_paths": [
+        "https://www.dropbox.com/scl/fi/hylxtkt70drlntzmv109m/2026-01-14-12-18-37.fit?rlkey=x12maccog7gqvh2bwg2bjynnx&st=d9rttyfq&dl=0",
+        "https://www.dropbox.com/scl/fi/7tjldkja0u6cjrvewpy6w/2026-01-14-12-22-12.fit?rlkey=0oq7789d9uotczee250myvh91&st=r31fsp3l&dl=0"
+      ]
+    },
+    {
+      "session_id": "partita1_p3",
+      "participant_id": "P3",
+      "match_id": "match_01",
+      "video_paths": [
+        "https://www.dropbox.com/scl/fi/vp49xz2b5ow49sejaqfqj/camera_E000.mp4?rlkey=ybzk12oadfnfg3v55yn9srq5n&st=58n8hxw4&dl=0",
+        "https://www.dropbox.com/scl/fi/6ottneaaoz50fqwb3i540/camera_E001.mp4?rlkey=g4t6x3k3rh4vg01tavhygutla&st=nqoxzw1d&dl=0",
+        "https://www.dropbox.com/scl/fi/hnmr7hk6py2wb9mffrafx/camera_E002.mp4?rlkey=ier14yaajssd0r7y6o5sb5ffg&st=nyntcnsd&dl=0"
+      ],
+      "stop_video_index": 2,
+      "stop_time_in_segment": 354.0,
+      "cardiac_paths": [
+        "https://www.dropbox.com/scl/fi/84cxuli3se2ianbooj8t3/2026-01-14-17-47-36.fit?rlkey=fbehrqdknxmen3qqdkm5rngr5&st=5b227fjc&dl=0"
+      ]
+    }
+  ]
+}
