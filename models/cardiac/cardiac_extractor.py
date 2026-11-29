@@ -88,7 +88,11 @@ def extract_cardiac_window(window_df: pd.DataFrame) -> np.ndarray:
 
     return np.zeros(8, dtype=np.float32)
 
-def load_cardiac_folder(cardiac_path: str = "data/cardiac", clean_artifacts: bool = True) -> pd.DataFrame:
+def load_cardiac_folder(
+    cardiac_path: str = "data/cardiac",
+    clean_artifacts: bool = True,
+    session_tag: str | None = None,
+) -> pd.DataFrame:
     """
     Unisce tutti i .csv cardiaci della registrazione, applica l'eventuale pulizia
     degli artefatti HRV e restituisce la timeline continua.
@@ -98,7 +102,7 @@ def load_cardiac_folder(cardiac_path: str = "data/cardiac", clean_artifacts: boo
     elif os.path.isdir(cardiac_path):
         csv_files = [
             p for p in sorted(glob.glob(os.path.join(cardiac_path, "*.csv")))
-            if not os.path.basename(p).startswith(("windows_", "merged_", "aligned_", "multimodal"))
+            if not os.path.basename(p).startswith(("windows_", "merged_", "aligned_", "multimodal", "cleaned_cardiac_timeline"))
         ]
     else:
         raise FileNotFoundError(f"Percorso cardiaco non trovato: {cardiac_path}")
@@ -111,14 +115,14 @@ def load_cardiac_folder(cardiac_path: str = "data/cardiac", clean_artifacts: boo
         df = pd.read_csv(
             p,
             sep=None,
-            engine='python',
-            encoding='latin-1',
-            na_values=['None', 'none', 'NULL', 'null', '']
+            engine="python",
+            encoding="latin-1",
+            na_values=["None", "none", "NULL", "null", ""],
         )
-        df = df.rename(columns={'x_hrv_0_1': 'hrv', 'heart_rate': 'hr'})
-        if {'timestamp', 'hr'} <= set(df.columns) and not df.empty:
-            df['timestamp'] = pd.to_datetime(df['timestamp'], utc=True, errors='coerce').dt.tz_convert(CST)
-            df = df.dropna(subset=['timestamp'])
+        df = df.rename(columns={"x_hrv_0_1": "hrv", "heart_rate": "hr"})
+        if {"timestamp", "hr"} <= set(df.columns) and not df.empty:
+            df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True, errors="coerce").dt.tz_convert(CST)
+            df = df.dropna(subset=["timestamp"])
             parts.append(df)
 
     if not parts:
@@ -126,28 +130,31 @@ def load_cardiac_folder(cardiac_path: str = "data/cardiac", clean_artifacts: boo
 
     df_hr = (
         pd.concat(parts, ignore_index=True)
-        .sort_values(by='timestamp')
-        .drop_duplicates(subset='timestamp', keep='first')
+        .sort_values(by="timestamp")
+        .drop_duplicates(subset="timestamp", keep="first")
         .reset_index(drop=True)
     )
 
     if clean_artifacts:
         df_hr = clean_cardiac_timeline(df_hr)
     else:
-        df_hr = df_hr.dropna(subset=['hr', 'hrv'], how='all').reset_index(drop=True)
+        df_hr = df_hr.dropna(subset=["hr", "hrv"], how="all").reset_index(drop=True)
 
-    print(f"[CardiacBranch] Uniti {len(parts)} file -> {len(df_hr)} campioni validi "
-          f"(da {df_hr['timestamp'].iloc[0]} a {df_hr['timestamp'].iloc[-1]})")
+    print(
+        f"[CardiacBranch] Uniti {len(parts)} file -> {len(df_hr)} campioni validi "
+        f"(da {df_hr['timestamp'].iloc[0]} a {df_hr['timestamp'].iloc[-1]})"
+    )
 
-    gaps = df_hr['timestamp'].diff().dt.total_seconds()
+    gaps = df_hr["timestamp"].diff().dt.total_seconds()
     for i in gaps[gaps > 5].index:
         print(f"  [GAP] {gaps[i]:.0f}s senza dati: {df_hr['timestamp'][i - 1]} -> {df_hr['timestamp'][i]}")
 
-    processed_dir = os.path.join("data", "cardiac", "processed")
-    os.makedirs(processed_dir, exist_ok=True)
+    if session_tag:
+        processed_dir = os.path.join("data", "cardiac", "processed")
+        os.makedirs(processed_dir, exist_ok=True)
+        output_path = os.path.join(processed_dir, f"cleaned_cardiac_timeline_{session_tag}.csv")
+        df_hr.to_csv(output_path, index=False)
 
-    output_path = os.path.join(processed_dir, "cleaned_cardiac_timeline.csv")
-    df_hr.to_csv(output_path, index=False)
     return df_hr
 
 def cardiac_features(df_hr: pd.DataFrame, windows: pd.DataFrame, window_sec: float) -> pd.DataFrame:
