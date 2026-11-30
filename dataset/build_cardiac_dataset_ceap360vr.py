@@ -96,6 +96,8 @@ def build_ceap360_dataset(
                         "arousal": a_mean,
                         "high_valence": int(v_mean > 5.0),
                         "high_arousal": int(a_mean > 5.0),
+                        "valence_norm": (v_mean - 5.0) / 4.0,
+                        "arousal_norm": (a_mean - 5.0) / 4.0
                     })
 
                 t_start += step_sec
