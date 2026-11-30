@@ -57,6 +57,7 @@ def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd
 
     df['hr'] = valid_hr.fillna(60000.0 / valid_hrv)
     df['hrv'] = valid_hrv.fillna(60000.0 / valid_hr)
+    df['hr'] = df['hr'].astype(np.float64)
 
     #Rilevamento outlier su hrv (artefatti da movimento / battiti mancati)
     local_med = df['hrv'].rolling(window=5, center=True, min_periods=1).median()
