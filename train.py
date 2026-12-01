@@ -11,6 +11,7 @@ from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier
 
 from models.cardiac.lstm_regressor import LSTMRegressor
+from models.fusion_model.model_fusion import ModelLevelLSTMRegressor
 
 FEATURE_SETS = {
     "cardiac": [
@@ -32,6 +33,15 @@ CLASSIFIERS = {
 
 REGRESSORS = {
     "lstm": Pipeline([("scaler", StandardScaler()), ("reg", LSTMRegressor(hidden_size=64, dropout=0.5))]),
+    "model_fusion": Pipeline([
+        ("scaler", StandardScaler()),
+        ("reg", ModelLevelLSTMRegressor(
+            n_vis_features=len(FEATURE_SETS["visual"]),
+            hidden_vis=64,
+            hidden_card=64,
+            dropout=0.5,
+        )),
+    ]),
 }
 
 
@@ -93,12 +103,11 @@ if __name__ == "__main__":
             )
 
     for target in ["arousal_norm", "valence_norm"]:
-        for model_key in REGRESSORS:
-            out_path = f"checkpoints/cardiac_{model_key}_{target}.joblib"
-            train(
-                "data/public/ceap360_20s.csv",
-                feature_key="cardiac",
-                target=target,
-                model_key=model_key,
-                out_path=out_path,
-            )
+        out_path = f"checkpoints/cardiac_lstm_{target}.joblib"
+        train(
+            "data/public/ceap360_20s.csv",
+            feature_key="cardiac",
+            target=target,
+            model_key="lstm",
+            out_path=out_path,
+        )
