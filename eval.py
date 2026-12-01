@@ -6,7 +6,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 from sklearn.metrics import accuracy_score
 from train import compute_ccc
-
+from models.fusion_model.late_fusion import _predict_cardiac_by_session
 
 def evaluate(ckpt_path="checkpoints/model.joblib", csv_path="data/processed/aligned_data.csv"):
     ckpt = joblib.load(ckpt_path)
@@ -22,20 +22,19 @@ def evaluate(ckpt_path="checkpoints/model.joblib", csv_path="data/processed/alig
         df[target] = (df["arousal"] - 5.0) / 4.0
 
     valid = df[features].notna().all(axis=1)
-    X = df.loc[valid, features].to_numpy()
-    preds = model.predict(X)
 
     if is_regression:
-        preds = np.clip(preds, -1.0, 1.0)
-        df.loc[valid, f"pred_{target}"] = preds
+        df[f"pred_{target}"] = _predict_cardiac_by_session(df, ckpt)
         if ckpt.get("ccc") is not None:
             print(f"CCC validazione LOGO (training): {ckpt['ccc']:.4f}")
         if target in df.columns:
-            ccc = compute_ccc(df.loc[valid, target].to_numpy(), preds)
+            ccc = compute_ccc(df.loc[valid, target].to_numpy(), df.loc[valid, f"pred_{target}"].to_numpy())
             print(f"CCC su {csv_path}: {ccc:.4f}")
         else:
             print(df[["window_id", f"pred_{target}"]].head(10))
     else:
+        X = df.loc[valid, features].to_numpy()
+        preds = model.predict(X)
         probs = model.predict_proba(X)
         df.loc[valid, f"pred_{target}"] = preds
         df.loc[valid, f"prob_{target}"] = probs[:, 1]

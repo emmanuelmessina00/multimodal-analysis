@@ -2,11 +2,6 @@ import joblib
 import numpy as np
 import pandas as pd
 
-EMOTION_COLS = ["p_angry", "p_happy", "p_sad", "p_surprise", "p_neutral", "p_fear"]
-
-# Coordinate (Valence, Arousal) in [-1, 1]^2 sul piano circomplesso di Russell
-RUSSELL_V = np.array([-0.70, 1.00, -0.70, 0.10, 0.00, -0.80], dtype=np.float64)
-RUSSELL_A = np.array([0.80, 0.60, -0.50, 0.90, 0.00, 0.80], dtype=np.float64)
 
 #Serve a mappare le probabilità di YOLO in [-1,1]
 def compute_visual_va(df: pd.DataFrame) -> pd.DataFrame:
