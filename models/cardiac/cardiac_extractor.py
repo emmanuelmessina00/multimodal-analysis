@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import glob
 
@@ -9,9 +10,20 @@ if PROJECT_ROOT not in sys.path:
 import numpy as np
 import pandas as pd
 
-
 from utils.fit2csv import CST
-def get_cardiac_metrics_by_bbi(bbi: np.ndarray) -> tuple[float, float, float, float, float, float, float, float]:
+
+
+def _parse_bbi_cell(val) -> list[float]:
+    if val is None or (isinstance(val, float) and np.isnan(val)):
+        return []
+    s = str(val).strip()
+    if not s or s.lower() in {"none", "nan", "null", "[]", "()"}:
+        return []
+    nums = [float(x) for x in re.findall(r"(?<![a-zA-Z_])\d+(?:\.\d+)?", s)]
+    return [x for x in nums if 280.0 <= x <= 1500.0]
+
+
+def get_cardiac_metrics_by_bbi(bbi: np.ndarray) -> tuple[float, float, float, float, float, float, float, float, float]:
     bbi_size = bbi.shape[0]
 
     # mu of HR
@@ -24,42 +36,71 @@ def get_cardiac_metrics_by_bbi(bbi: np.ndarray) -> tuple[float, float, float, fl
 
     # pNN50
     pNN50 = np.sum(np.abs(diffs) > 50) / (bbi_size - 1)
+    # Da aggiungere al resto della pipeline
+    pNN20 = np.sum(np.abs(diffs) > 20) / (bbi_size - 1)
 
     # Nuova aggiunta dai paper di Shu e Nardelli
-    hr_range= float(np.max(HR)) - float(np.min(HR))
+    hr_range = float(np.max(HR)) - float(np.min(HR))
     sdnn = float(np.std(bbi, ddof=1))
 
     x = bbi[:-1]  # RR_n
-    y = bbi[1:]  # RR_{n+1}
+    y = bbi[1:]   # RR_{n+1}
 
     sd1 = float(np.std((y - x) / np.sqrt(2.0), ddof=1))
     sd2 = float(np.std((y + x) / np.sqrt(2.0), ddof=1))
     sd1_sd2 = float(sd1 / sd2) if sd2 > 0 else 0.0
 
+    return float(mu_HR), float(RMSSD), float(pNN50 * 100), float(pNN20 * 100),hr_range, float(sdnn), float(sd1), float(sd2), float(sd1_sd2)
 
-    return float(mu_HR), float(RMSSD), float(pNN50 * 100), hr_range, float(sdnn), float(sd1),float(sd2),float(sd1_sd2)
 
 def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd.DataFrame:
 
     df = df_hr.copy()
 
-    #(gestisce stringhe 'None' o spazi)
-    for col in ['hr', 'hrv', 'exception']:
+    # (gestisce stringhe 'None' o spazi)
+    for col in ['hr', 'exception']:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors='coerce')
 
-    #Scarta righe iniziali/finali completamente prive di entrambi i segnali
+    # Gestisce sia hrv scalare sia tupla '(684, 706, None, None, None)'
+    if 'hrv' in df.columns:
+        is_vector_col = df['hrv'].astype(str).str.contains(r'[\(\[]', regex=True, na=False).any()
+        raw_bbi = df['hrv'].apply(_parse_bbi_cell)
+
+        if is_vector_col:
+            bbi_lists = []
+            prev = None
+            for lst in raw_bbi:
+                if len(lst) > 0 and lst == prev:
+                    bbi_lists.append([])
+                else:
+                    bbi_lists.append(lst)
+                if len(lst) > 0:
+                    prev = lst
+            df['bbi_list'] = bbi_lists
+        else:
+            df['bbi_list'] = raw_bbi
+    else:
+        df['bbi_list'] = [[] for _ in range(len(df))]
+
+    df['hrv'] = df['bbi_list'].apply(lambda lst: float(np.mean(lst)) if lst else np.nan)
+
+    # Scarta righe iniziali/finali completamente prive di entrambi i segnali
     df = df.dropna(subset=['hr', 'hrv'], how='all').reset_index(drop=True)
 
     # Calcolo incrociato dei None singoli (hr <-> hrv)
     valid_hr = df['hr'].where((df['hr'] >= 40) & (df['hr'] <= 214))
     valid_hrv = df['hrv'].where((df['hrv'] >= 280) & (df['hrv'] <= 1500))
 
-    df['hr'] = valid_hr.fillna(60000.0 / valid_hrv)
+    df['hr'] = valid_hr.fillna(60000.0 / valid_hrv).astype(np.float64)
     df['hrv'] = valid_hrv.fillna(60000.0 / valid_hr)
-    df['hr'] = df['hr'].astype(np.float64)
 
-    #Rilevamento outlier su hrv (artefatti da movimento / battiti mancati)
+    df['bbi_list'] = [
+        lst if len(lst) > 0 else ([float(hrv_val)] if pd.notna(hrv_val) else [])
+        for lst, hrv_val in zip(df['bbi_list'], df['hrv'])
+    ]
+
+    # Rilevamento outlier su hrv (artefatti da movimento / battiti mancati)
     local_med = df['hrv'].rolling(window=5, center=True, min_periods=1).median()
     rel_deviation = (df['hrv'] - local_med).abs() / local_med
 
@@ -74,6 +115,8 @@ def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd
         df.loc[is_artifact, 'hrv'] = np.nan
         df['hrv'] = df['hrv'].interpolate(method='linear').bfill().ffill()
         df.loc[is_artifact, 'hr'] = 60000.0 / df.loc[is_artifact, 'hrv']
+        for idx in df.index[is_artifact]:
+            df.at[idx, 'bbi_list'] = [float(df.at[idx, 'hrv'])]
         print(f"[CardiacBranch] Corretti {n_artifacts}/{len(df)} artefatti HRV ({n_artifacts/len(df):.1%}).")
 
     return df
@@ -81,13 +124,18 @@ def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd
 
 def extract_cardiac_window(window_df: pd.DataFrame) -> np.ndarray:
 
-    bbi_valid = window_df['hrv'].dropna().to_numpy(dtype=np.float64)
+    if 'bbi_list' in window_df.columns:
+        beats = [b for lst in window_df['bbi_list'] for b in lst]
+        bbi_valid = np.asarray(beats, dtype=np.float64)
+    else:
+        bbi_valid = window_df['hrv'].dropna().to_numpy(dtype=np.float64)
 
-    if len(bbi_valid) >= 2:
+    if len(bbi_valid) >= 3:
         metrics = get_cardiac_metrics_by_bbi(bbi_valid)
         return np.array(metrics, dtype=np.float32)
 
-    return np.zeros(8, dtype=np.float32)
+    return np.zeros(9, dtype=np.float32)
+
 
 def load_cardiac_folder(
     cardiac_path: str = "data/cardiac",
@@ -120,7 +168,20 @@ def load_cardiac_folder(
             encoding="latin-1",
             na_values=["None", "none", "NULL", "null", ""],
         )
-        df = df.rename(columns={"x_hrv_0_1": "hrv", "heart_rate": "hr"})
+        df = df.loc[:, ~df.columns.duplicated(keep="first")]
+        df = df.rename(columns={
+            "x_hrv_0_1": "hrv",
+            "Hrv (ms)": "hrv",
+            "heart_rate": "hr",
+            "x_exception_0_6": "exception",
+        })
+        if "hr" not in df.columns and "Hr (bpm)" in df.columns:
+            df = df.rename(columns={"Hr (bpm)": "hr"})
+        elif "Hr (bpm)" in df.columns:
+            df["hr"] = pd.to_numeric(df["hr"], errors="coerce").fillna(
+                pd.to_numeric(df["Hr (bpm)"], errors="coerce")
+            )
+
         if {"timestamp", "hr"} <= set(df.columns) and not df.empty:
             df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True, errors="coerce").dt.tz_convert(CST)
             df = df.dropna(subset=["timestamp"])
@@ -158,6 +219,7 @@ def load_cardiac_folder(
 
     return df_hr
 
+
 def cardiac_features(df_hr: pd.DataFrame, windows: pd.DataFrame, window_sec: float) -> pd.DataFrame:
     """
     Calcola mu_hr, rmssd, pnn50 e hr_coverage per ogni finestra [ts_start, ts_end).
@@ -167,12 +229,13 @@ def cardiac_features(df_hr: pd.DataFrame, windows: pd.DataFrame, window_sec: flo
     for w in windows.itertuples():
         i0, i1 = ts.searchsorted(w.ts_start), ts.searchsorted(w.ts_end)
         window_df = df_hr.iloc[i0:i1]
-        mu_hr, rmssd, pnn50,hr_range,sdnn,sd1,sd2,sd1_sd2 = extract_cardiac_window(window_df)
+        mu_hr, rmssd, pnn50, pnn20,hr_range, sdnn, sd1, sd2, sd1_sd2 = extract_cardiac_window(window_df)
         rows.append({
             'window_id': w.window_id,
             'mu_hr': float(mu_hr),
             'rmssd': float(rmssd),
             'pnn50': float(pnn50),
+            'pnn20':float(pnn20),
             'hr_range': float(hr_range),
             'sdnn': float(sdnn),
             'sd1': float(sd1),

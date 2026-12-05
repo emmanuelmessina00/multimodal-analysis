@@ -76,7 +76,7 @@ def build_aligned_windows(
 
     cols = [
         'window_id', 'video_idx', 'vid_start_sec', 'vid_end_sec', 'ts_start', 'ts_end',
-        'mu_hr', 'rmssd', 'pnn50', 'hr_range', 'sdnn', 'sd1', 'sd2', 'sd1_sd2',
+        'mu_hr', 'rmssd', 'pnn50', 'pnn20', 'hr_range', 'sdnn', 'sd1', 'sd2', 'sd1_sd2',
         'hr_coverage'
     ]
     return windows[cols].sort_values(by='ts_start').reset_index(drop=True)
