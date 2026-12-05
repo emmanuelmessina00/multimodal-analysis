@@ -74,7 +74,7 @@ def build_ceap360_dataset(
 
                 ann_mask = (ann_ts >= t_start) & (ann_ts < t_end)
                 if len(bbi_win) >= min_beats and ann_mask.sum() > 0:
-                    mu_hr, rmssd, pnn50, hr_range, sdnn, sd1, sd2, sd1_sd2 = get_cardiac_metrics_by_bbi(bbi_win)
+                    mu_hr, rmssd, pnn50, pnn20, hr_range, sdnn, sd1, sd2, sd1_sd2 = get_cardiac_metrics_by_bbi(bbi_win)
                     v_mean = float(np.mean(val_arr[ann_mask]))
                     a_mean = float(np.mean(aro_arr[ann_mask]))
 
@@ -87,6 +87,7 @@ def build_ceap360_dataset(
                         "mu_hr": mu_hr,
                         "rmssd": rmssd,
                         "pnn50": pnn50,
+                        "pnn20":pnn20,
                         "hr_range": hr_range,
                         "sdnn": sdnn,
                         "sd1": sd1,

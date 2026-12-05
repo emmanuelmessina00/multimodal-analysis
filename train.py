@@ -40,7 +40,7 @@ REGRESSORS = {
             hidden_vis=64,
             hidden_card=64,
             dropout=0.5,
-        )),
+        )), #provare gru, minlstm, mingru
     ]),
 }
 

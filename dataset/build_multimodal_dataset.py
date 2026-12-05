@@ -99,7 +99,7 @@ def add_neutral_baseline(df: pd.DataFrame, neutral_thresh: float = 0.70) -> pd.D
     df = df.copy()
     is_neutral = df["p_neutral"] > neutral_thresh
 
-    for col in ["mu_hr", "rmssd", "pnn50", "sd1"]:
+    for col in ["mu_hr", "rmssd", "pnn50", "pnn20", "sd1"]:
 
         baseline = df.loc[is_neutral, col].median() if is_neutral.sum() >= 3 else df[col].median()
         df[f"delta_{col}"] = df[col] - baseline
@@ -204,7 +204,7 @@ if __name__ == "__main__":
 
         table = wandb.Table(columns=[
             "session_id", "participant_id", "window_id", "frame", "label", "conf",
-            "mu_hr", "rmssd", "pnn50", "hr_range", "sdnn", "sd1", "sd2", "sd1_sd2",
+            "mu_hr", "rmssd", "pnn50", "pnn20", "hr_range", "sdnn", "sd1", "sd2", "sd1_sd2",
             "hr_coverage",
             "p_neutral", "max_p_happy", "max_p_surprise", "max_p_sad",
             "ear_mean", "mar_max", "brow_raise_mean", "head_motion_std",
@@ -245,11 +245,14 @@ if __name__ == "__main__":
                 table.add_data(
                     row["session_id"], row["participant_id"], int(row["window_id"]), img,
                     row["keyframe_label"], float(row["keyframe_conf"]),
-                    float(row["mu_hr"]), float(row["rmssd"]), float(row["pnn50"]),
-                    float(row["hr_range"]), float(row["sdnn"]), float(row["sd1"]), float(row["sd2"]), float(row["sd1_sd2"]),
+                    float(row["mu_hr"]), float(row["rmssd"]), float(row["pnn50"]), float(row["pnn20"]),
+                    float(row["hr_range"]), float(row["sdnn"]), float(row["sd1"]), float(row["sd2"]),
+                    float(row["sd1_sd2"]),
                     float(row["hr_coverage"]),
-                    float(row["p_neutral"]), float(row["max_p_happy"]), float(row["max_p_surprise"]), float(row["max_p_sad"]),
-                    float(row["ear_mean"]), float(row["mar_max"]), float(row["brow_raise_mean"]), float(row["head_motion_std"]),
+                    float(row["p_neutral"]), float(row["max_p_happy"]), float(row["max_p_surprise"]),
+                    float(row["max_p_sad"]),
+                    float(row["ear_mean"]), float(row["mar_max"]), float(row["brow_raise_mean"]),
+                    float(row["head_motion_std"]),
                     float(row["bs_smile_mean"]), float(row["bs_jaw_open_max"]),
                 )
 
