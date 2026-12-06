@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -82,26 +83,43 @@ def prepare_session_inputs(sess: dict, cache_root: str = "data/dropbox_cache") -
         local_c = download_if_url(c_item, card_dir, f"cardiac_{idx}")
         if os.path.isdir(local_c):
             for f in sorted(os.listdir(local_c)):
+                src = os.path.join(local_c, f)
                 if f.lower().endswith(".fit"):
-                    convert_fit_file(os.path.join(local_c, f))
+                    target_csv = os.path.join(card_dir, os.path.splitext(f)[0] + ".csv")
+                    convert_fit_file(src, target_csv)
+                elif f.lower().endswith(".csv"):
+                    target_csv = os.path.join(card_dir, f)
+                    if os.path.abspath(src) != os.path.abspath(target_csv) and not os.path.exists(target_csv):
+                        shutil.copy2(src, target_csv)
         elif local_c.lower().endswith(".fit"):
             target_csv = os.path.join(card_dir, os.path.splitext(os.path.basename(local_c))[0] + ".csv")
             convert_fit_file(local_c, target_csv)
         elif local_c.lower().endswith(".csv"):
             target_csv = os.path.join(card_dir, os.path.basename(local_c))
             if os.path.abspath(local_c) != os.path.abspath(target_csv) and not os.path.exists(target_csv):
-                os.replace(local_c, target_csv)
+                shutil.copy2(local_c, target_csv)
 
     return local_videos, card_dir
 
 #Nuova aggiunta prendendo spunto dal paper di Shu
-def add_neutral_baseline(df: pd.DataFrame, neutral_thresh: float = 0.70) -> pd.DataFrame:
+def add_neutral_baseline(
+    df: pd.DataFrame,
+    neutral_thresh: float = 0.70,
+    min_face_det: float = 0.50,
+) -> pd.DataFrame:
     df = df.copy()
-    is_neutral = df["p_neutral"] > neutral_thresh
+    is_neutral = (
+        (df["p_neutral"] > neutral_thresh)
+        & (df["face_detection_rate"] >= min_face_det)
+    )
+    min_windows = max(5, int(0.15 * len(df)))
 
     for col in ["mu_hr", "rmssd", "pnn50", "pnn20", "sd1"]:
-
-        baseline = df.loc[is_neutral, col].median() if is_neutral.sum() >= 3 else df[col].median()
+        baseline = (
+            df.loc[is_neutral, col].median()
+            if is_neutral.sum() >= min_windows
+            else df[col].median()
+        )
         df[f"delta_{col}"] = df[col] - baseline
 
     return df
@@ -112,11 +130,12 @@ def build_multimodal_dataset(
         stop_time_in_segment: float,
         cardiac_path: str,
         window_sec: int = 20,
+        min_hr_coverage: float = 0.8,
         weights_path: str = os.path.join(PROJECT_ROOT, "checkpoints", "best.pt"),
+        extractor: VisualEmotionExtractor | None = None,
 ) -> pd.DataFrame:
     """
-    1. Allinea video e battito e genera le finestre da `window_sec` (già filtrate:
-       quelle senza dati cardiaci validi non arrivano qui).
+    1. Allinea video e battito e genera le finestre da `window_sec`.
     2. Estrae le probabilità di emozione solo su quelle finestre.
     3. Unisce i due rami sul `window_id`.
     """
@@ -126,17 +145,28 @@ def build_multimodal_dataset(
         stop_time_in_segment=stop_time_in_segment,
         cardiac_path=cardiac_path,
         window_sec=window_sec,
+        min_hr_coverage=min_hr_coverage,
     )
     if windows.empty:
         raise ValueError("Nessuna finestra valida dopo l'allineamento: niente da estrarre dal video.")
 
-    extractor = VisualEmotionExtractor(weights_path=weights_path)
-    df_visual = extractor.extract_windows(video_paths, windows)
+    # Se non e' stato passato da fuori, lo crea localmente e se lo chiude a fine funzione
+    owns_extractor = extractor is None
+    if owns_extractor:
+        extractor = VisualEmotionExtractor(weights_path=weights_path)
 
-    df_merged= (windows
-            .merge(df_visual, on='window_id', how='inner', validate='one_to_one')
-            .sort_values('ts_start')
-            .reset_index(drop=True))
+    try:
+        df_visual = extractor.extract_windows(video_paths, windows)
+    finally:
+        if owns_extractor:
+            extractor.close()
+
+    df_merged = (
+        windows
+        .merge(df_visual, on='window_id', how='inner', validate='one_to_one')
+        .sort_values('ts_start')
+        .reset_index(drop=True)
+    )
 
     return add_neutral_baseline(df_merged)
 
@@ -157,6 +187,7 @@ if __name__ == "__main__":
         cfg = json.load(f)
 
     default_window_sec = cfg.get("window_sec", 20)
+    default_min_hr_cov = cfg.get("min_hr_coverage", 0.8)
     sessions = cfg.get("sessions", [])
     if not sessions:
         raise ValueError(f"Nessuna sessione trovata in {args.config}")
@@ -164,32 +195,41 @@ if __name__ == "__main__":
     all_dfs = []
     session_videos_map = {}
 
-    for sess in sessions:
-        session_id = sess["session_id"]
-        participant_id = sess.get("participant_id", session_id)
-        match_id = sess.get("match_id", "default_match")
+    # Carica YOLO e MediaPipe una volta sola per tutto il batch
+    extractor = VisualEmotionExtractor(weights_path=args.weights)
+    try:
+        for sess in sessions:
+            session_id = sess["session_id"]
+            participant_id = sess.get("participant_id", session_id)
+            match_id = sess.get("match_id", "default_match")
 
-        videos, card_dir = prepare_session_inputs(sess, cache_root=args.cache_dir)
-        session_videos_map[session_id] = videos
+            videos, card_dir = prepare_session_inputs(sess, cache_root=args.cache_dir)
+            session_videos_map[session_id] = videos
 
-        stop_vid_idx = sess.get("stop_video_index", len(videos) - 1)
-        stop_time = sess["stop_time_in_segment"]
-        w_sec = sess.get("window_sec", default_window_sec)
+            stop_vid_idx = sess.get("stop_video_index", len(videos) - 1)
+            stop_time = sess["stop_time_in_segment"]
+            w_sec = sess.get("window_sec", default_window_sec)
+            min_hr_cov = sess.get("min_hr_coverage", default_min_hr_cov)
 
-        print(f"[{session_id}] {len(videos)} segmenti video | stop_idx={stop_vid_idx} @ {stop_time}s")
+            print(f"[{session_id}] {len(videos)} segmenti video | stop_idx={stop_vid_idx} @ {stop_time}s")
 
-        df_sess = build_multimodal_dataset(
-            video_paths=videos,
-            stop_video_index=stop_vid_idx,
-            stop_time_in_segment=stop_time,
-            cardiac_path=card_dir,
-            window_sec=w_sec,
-            weights_path=args.weights,
-        )
-        df_sess["session_id"] = session_id
-        df_sess["participant_id"] = participant_id
-        df_sess["match_id"] = match_id
-        all_dfs.append(df_sess)
+            df_sess = build_multimodal_dataset(
+                video_paths=videos,
+                stop_video_index=stop_vid_idx,
+                stop_time_in_segment=stop_time,
+                cardiac_path=card_dir,
+                window_sec=w_sec,
+                min_hr_coverage=min_hr_cov,
+                weights_path=args.weights,
+                extractor=extractor,
+            )
+            df_sess["session_id"] = session_id
+            df_sess["participant_id"] = participant_id
+            df_sess["match_id"] = match_id
+            all_dfs.append(df_sess)
+    finally:
+        # Chiude MediaPipe anche se una sessione dovesse sollevare un'eccezione
+        extractor.close()
 
     df_multimodal = pd.concat(all_dfs, ignore_index=True)
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
