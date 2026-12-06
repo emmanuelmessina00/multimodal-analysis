@@ -9,14 +9,15 @@ from sklearn.metrics import accuracy_score
 from sklearn.linear_model import LogisticRegression
 from sklearn.svm import SVC
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.base import clone
 
 from models.cardiac.lstm_regressor import LSTMRegressor
 from models.fusion_model.model_fusion import ModelLevelLSTMRegressor
 
 FEATURE_SETS = {
     "cardiac": [
-        "mu_hr", "rmssd", "pnn50", "hr_range", "sdnn", "sd1", "sd2", "sd1_sd2",
-        "delta_mu_hr", "delta_rmssd", "delta_pnn50", "delta_sd1",
+        "mu_hr", "rmssd", "pnn50", "pnn20", "hr_range", "sdnn", "sd1", "sd2", "sd1_sd2",
+        "delta_mu_hr", "delta_rmssd", "delta_pnn50", "delta_pnn20", "delta_sd1",
     ],
     "visual": [
         "ear_mean", "ear_std", "mar_mean", "mar_max", "brow_raise_mean", "head_motion_std",
@@ -72,20 +73,32 @@ def train(csv_path, feature_key="cardiac", target="high_arousal", model_key="rf"
     is_regression = model_key in REGRESSORS
     model = REGRESSORS[model_key] if is_regression else CLASSIFIERS[model_key]
 
-    if "participant_id" in df.columns:
-        y_pred = cross_val_predict(model, X, y, cv=LeaveOneGroupOut(), groups=df["participant_id"])
+    if {"participant_id", "video_id"} <= set(df.columns):
+        seq_ids = (df["participant_id"].astype(str) + "_" + df["video_id"].astype(str)).to_numpy()
+    elif "session_id" in df.columns:
+        seq_ids = df["session_id"].astype(str).to_numpy()
     else:
-        y_pred = cross_val_predict(model, X, y, cv=5)
+        seq_ids = None
 
-    ccc_score = None
-    if is_regression:
-        ccc_score = compute_ccc(y, y_pred)
-        print(f"[{feature_key} | {model_key} -> {target}] CCC: {ccc_score:.4f}")
+    if is_regression and "participant_id" in df.columns:
+        logo = LeaveOneGroupOut()
+        y_pred = np.zeros(len(y), dtype=np.float64)
+        for tr_idx, te_idx in logo.split(X, y, groups=df["participant_id"]):
+            scaler = StandardScaler()
+            X_tr = scaler.fit_transform(X[tr_idx])
+            X_te = scaler.transform(X[te_idx])
+            reg = clone(model.named_steps["reg"])
+            reg.fit(X_tr, y[tr_idx], seq_ids=seq_ids[tr_idx] if seq_ids is not None else None)
+            y_pred[te_idx] = reg.predict(X_te, seq_ids=seq_ids[te_idx] if seq_ids is not None else None)
+
+        # Fit finale su tutto il dataset passando seq_ids allo step 'reg'
+        model.fit(X, y, reg__seq_ids=seq_ids)
     else:
-        acc = accuracy_score(y, y_pred)
-        print(f"[{feature_key} | {model_key} -> {target}] Accuracy: {acc:.3f}")
-
-    model.fit(X, y)
+        if "participant_id" in df.columns:
+            y_pred = cross_val_predict(model, X, y, cv=LeaveOneGroupOut(), groups=df["participant_id"])
+        else:
+            y_pred = cross_val_predict(model, X, y, cv=5)
+        model.fit(X, y)
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     joblib.dump({"model": model, "features": features, "target": target, "ccc": ccc_score}, out_path)
 

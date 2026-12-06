@@ -68,22 +68,38 @@ def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd
         raw_bbi = df['hrv'].apply(_parse_bbi_cell)
 
         if is_vector_col:
-            bbi_lists = []
+            bbi_lists, is_stale = [], []
             prev = None
             for lst in raw_bbi:
-                if len(lst) > 0 and lst == prev:
-                    bbi_lists.append([])
-                else:
-                    bbi_lists.append(lst)
+                stale = len(lst) > 0 and lst == prev
+                is_stale.append(stale)
+                bbi_lists.append([] if stale else lst)
                 if len(lst) > 0:
                     prev = lst
             df['bbi_list'] = bbi_lists
+            df['is_stale_bbi'] = is_stale
         else:
             df['bbi_list'] = raw_bbi
+            df['is_stale_bbi'] = False
     else:
         df['bbi_list'] = [[] for _ in range(len(df))]
+        df['is_stale_bbi'] = False
 
     df['hrv'] = df['bbi_list'].apply(lambda lst: float(np.mean(lst)) if lst else np.nan)
+    df = df.dropna(subset=['hr', 'hrv'], how='all').reset_index(drop=True)
+
+    valid_hr = df['hr'].where((df['hr'] >= 40) & (df['hr'] <= 214))
+    valid_hrv = df['hrv'].where((df['hrv'] >= 280) & (df['hrv'] <= 1500))
+
+    df['hr'] = valid_hr.fillna(60000.0 / valid_hrv).astype(np.float64)
+    df['hrv'] = valid_hrv.fillna(60000.0 / valid_hr)
+
+    # Riempie bbi_list da hr SOLO se la riga non era un buffer congelato (es. vecchi CSV scalari)
+    df['bbi_list'] = [
+        lst if len(lst) > 0
+        else ([] if stale else ([float(hrv_val)] if pd.notna(hrv_val) else []))
+        for lst, stale, hrv_val in zip(df['bbi_list'], df['is_stale_bbi'], df['hrv'])
+    ]
 
     # Scarta righe iniziali/finali completamente prive di entrambi i segnali
     df = df.dropna(subset=['hr', 'hrv'], how='all').reset_index(drop=True)
@@ -104,7 +120,7 @@ def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd
     local_med = df['hrv'].rolling(window=5, center=True, min_periods=1).median()
     rel_deviation = (df['hrv'] - local_med).abs() / local_med
 
-    is_artifact = rel_deviation > max_rel_dev
+    is_artifact = (rel_deviation > max_rel_dev) & (~df['is_stale_bbi'])
     if 'exception' in df.columns:
         implied_hr = 60000.0 / df['hrv']
         hw_artifact = (df['exception'] == 1) & ((df['hr'] - implied_hr).abs() > 12.0)
@@ -123,7 +139,6 @@ def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd
 
 
 def extract_cardiac_window(window_df: pd.DataFrame) -> np.ndarray:
-
     if 'bbi_list' in window_df.columns:
         beats = [b for lst in window_df['bbi_list'] for b in lst]
         bbi_valid = np.asarray(beats, dtype=np.float64)
@@ -134,7 +149,10 @@ def extract_cardiac_window(window_df: pd.DataFrame) -> np.ndarray:
         metrics = get_cardiac_metrics_by_bbi(bbi_valid)
         return np.array(metrics, dtype=np.float32)
 
-    return np.zeros(9, dtype=np.float32)
+    out = np.full(9, np.nan, dtype=np.float32)
+    if 'hr' in window_df.columns and window_df['hr'].notna().any():
+        out[0] = float(window_df['hr'].mean())  # mu_hr valido, HRV = NaN
+    return out
 
 
 def load_cardiac_folder(

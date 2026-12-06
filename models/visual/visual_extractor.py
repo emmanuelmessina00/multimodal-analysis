@@ -22,11 +22,19 @@ class VisualEmotionExtractor:
     Wrapper attorno al modello YOLO (Sotelo YOLO26s_640).
     Estrae finestre temporali campionando i frame ed eseguendo inferenza a batch.
     """
-    def __init__(self, weights_path: str = "checkpoints/best.pt", conf: float = 0.25, imgsz: int = 640, use_clahe: bool = False):
+    def __init__(
+        self,
+        weights_path: str = "checkpoints/best.pt",
+        conf: float = 0.25,
+        imgsz: int = 640,
+        use_clahe: bool = False,
+        keyframe_non_neutral_conf: float = 0.60,
+    ):
         self.weights_path = weights_path
         self.conf = conf
         self.imgsz = imgsz
         self.use_clahe = use_clahe
+        self.keyframe_non_neutral_conf = keyframe_non_neutral_conf
         self.device = "cuda:0" if torch.cuda.is_available() else "cpu"
         self.geometry_extractor = FacialGeometryExtractor()
 
@@ -96,7 +104,11 @@ class VisualEmotionExtractor:
 
 
                     # Aggiorna il miglior frame della finestra (priorità a emozioni non-neutre)
-                    score = (cls_idx != neutral_idx, conf)
+                    # Controllo aggiunto che l'emozione non isa neutral e che YOLO sia sicuro della predizione
+                    is_reliable_non_neutral = (
+                            (cls_idx != neutral_idx) and (conf >= self.keyframe_non_neutral_conf)
+                    )
+                    score = (is_reliable_non_neutral, conf)
 
 
                     if best_keyframe[wid] is None or score > best_keyframe[wid]["score"]:
@@ -158,13 +170,19 @@ class VisualEmotionExtractor:
 
             if len(det_list) > 0:
                 M = np.vstack(det_list)  # shape: (n_rilevamenti, 6)
-                mean_p = M.mean(axis=0)
+                raw_mean = M.mean(axis=0)
+                total_conf = float(raw_mean.sum())
+                mean_p = (
+                    raw_mean / total_conf
+                    if total_conf > 0.0
+                    else np.zeros(len(EMOTION_CLASSES), dtype=np.float32)
+                )
                 max_p = M.max(axis=0)
                 std_p = M.std(axis=0)
             else:
-                # Fallback: nessun volto rilevato nella finestra -> neutral = 1.0
-                mean_p = np.eye(len(EMOTION_CLASSES), dtype=np.float32)[neutral_idx]
-                max_p = mean_p.copy()
+                # Nessun volto rilevato nella finestra: nessun falso neutral = 1.0
+                mean_p = np.zeros(len(EMOTION_CLASSES), dtype=np.float32)
+                max_p = np.zeros(len(EMOTION_CLASSES), dtype=np.float32)
                 std_p = np.zeros(len(EMOTION_CLASSES), dtype=np.float32)
 
             row = {
@@ -212,14 +230,16 @@ class VisualEmotionExtractor:
                 row["ear_mean"] = float(np.mean(ear_vals))
                 row["ear_std"] = float(np.std(ear_vals))
                 row["mar_mean"] = float(np.mean(mar_vals))
-                row["mar_max"] = float(np.max(mar_vals))
+                row["mar_max"] = float(np.percentile(mar_vals, 95))
                 row["brow_raise_mean"] = float(np.mean(brow_vals))
                 row["pitch_std"] = pitch_std
                 row["yaw_std"] = yaw_std
                 row["roll_std"] = roll_std
                 row["head_motion_std"] = float(np.sqrt(pitch_std ** 2 + yaw_std ** 2 + roll_std ** 2))
                 row["bs_smile_mean"] = float(np.mean([g["bs_smile"] for g in geom_list]))
-                row["bs_jaw_open_max"] = float(np.max([g["bs_jaw_open"] for g in geom_list]))
+                row["bs_jaw_open_max"] = float(
+                    np.percentile([g["bs_jaw_open"] for g in geom_list], 95)
+                )
                 row["bs_brow_up_mean"] = float(np.mean([g["bs_brow_up"] for g in geom_list]))
             else:
                 for col in [
@@ -233,5 +253,9 @@ class VisualEmotionExtractor:
 
         return pd.DataFrame(rows)
 
+    def close(self):
+        if self.geometry_extractor is not None:
+            self.geometry_extractor.close()
+            self.geometry_extractor = None
 if __name__ == "__main__":
     pass

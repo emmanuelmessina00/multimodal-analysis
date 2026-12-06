@@ -106,7 +106,7 @@ def build_ceap360_dataset(
     df = pd.DataFrame(rows)
 
     # Aggiunge gli scostamenti intra-soggetto (delta_*) come in build_multimodal_dataset.py
-    for col in ["mu_hr", "rmssd", "pnn50", "sd1"]:
+    for col in ["mu_hr", "rmssd", "pnn50", "pnn20", "sd1"]:
         subj_med = df.groupby("participant_id")[col].transform("median")
         df[f"delta_{col}"] = df[col] - subj_med
 
