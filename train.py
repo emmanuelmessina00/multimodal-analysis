@@ -99,9 +99,16 @@ def train(csv_path, feature_key="cardiac", target="high_arousal", model_key="rf"
         else:
             y_pred = cross_val_predict(model, X, y, cv=5)
         model.fit(X, y)
+    ccc_score = None
+    if is_regression:
+        ccc_score = compute_ccc(y, y_pred)
+        print(f"[{feature_key} | {model_key} -> {target}] CCC: {ccc_score:.4f}")
+    else:
+        acc = accuracy_score(y, y_pred)
+        print(f"[{feature_key} | {model_key} -> {target}] Accuracy: {acc:.3f}")
+
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     joblib.dump({"model": model, "features": features, "target": target, "ccc": ccc_score}, out_path)
-
 
 if __name__ == "__main__":
     for target in ["high_arousal", "high_valence"]:

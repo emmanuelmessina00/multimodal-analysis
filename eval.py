@@ -8,7 +8,9 @@ from sklearn.metrics import accuracy_score
 from train import compute_ccc
 from models.fusion_model.late_fusion import _predict_cardiac_by_session
 
+
 def evaluate(ckpt_path="checkpoints/model.joblib", csv_path="data/processed/aligned_data.csv"):
+    print(f"\n=== {os.path.basename(ckpt_path)} ===")
     ckpt = joblib.load(ckpt_path)
     model = ckpt["model"]
     features = ckpt["features"]
@@ -46,11 +48,12 @@ def evaluate(ckpt_path="checkpoints/model.joblib", csv_path="data/processed/alig
 
     return df
 
+
 def evaluate_late_fusion(fusion_csv_path: str = "data/processed/late_fusion_results.csv") -> None:
     df = pd.read_csv(fusion_csv_path)
     fb = df[df["r_vis"] == 0.0]
 
-    print(f"\n=== LATE FUSION SUMMARY ({len(df)} finestre) ===")
+    print(f"\n=== LATE FUSION SUMMARY: {os.path.basename(fusion_csv_path)} ({len(df)} finestre) ===")
     print(f"r_vis medio: {df['r_vis'].mean():.3f} | Fallback solo-cardiaco (r_vis=0): {len(fb)} ({len(fb)/len(df):.1%})")
     if len(fb) > 0:
         dv = np.abs(fb["V_fused"] - fb["V_fused_static"]).mean()
@@ -61,13 +64,24 @@ def evaluate_late_fusion(fusion_csv_path: str = "data/processed/late_fusion_resu
         rho, p = spearmanr(df[col], df["delta_mu_hr"], nan_policy="omit")
         print(f"Spearman({col}, delta_mu_hr): rho={rho:+.3f} (p={p:.4f})")
 
-if __name__ == "__main__":
-    for ckpt_path in sorted(glob.glob("checkpoints/*.joblib")):
-        print(f"\n=== {os.path.basename(ckpt_path)} ===")
-        evaluate(ckpt_path=ckpt_path, csv_path="data/processed/aligned_data.csv")
+    if "session_id" in df.columns:
+        print("\n--- Riepilogo per sessione (medie) ---")
+        cols = [c for c in ["r_vis", "V_vis", "V_card", "V_fused", "A_vis", "A_card", "A_fused"] if c in df.columns]
+        print(df.groupby("session_id")[cols].mean().round(3).to_string())
 
-    fusion_csv = "data/processed/late_fusion_results.csv"
-    if os.path.exists(fusion_csv):
-        evaluate_late_fusion(fusion_csv)
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--csv", default="data/processed/aligned_data.csv", help="CSV multimodale da valutare.")
+    parser.add_argument("--fusion-csv", default="data/processed/late_fusion_results.csv", help="CSV output di late_fusion.py.")
+    args = parser.parse_args()
+
+    for ckpt_path in sorted(glob.glob("checkpoints/cardiac_*.joblib")):
+        evaluate(ckpt_path=ckpt_path, csv_path=args.csv)
+
+    if os.path.exists(args.fusion_csv):
+        evaluate_late_fusion(args.fusion_csv)
     else:
-        print(f"\nFile non trovato: {fusion_csv} (lancia prima late_fusion.py)")
+        print(f"\nFile non trovato: {args.fusion_csv} (lancia prima late_fusion.py su {args.csv})")
