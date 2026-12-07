@@ -54,7 +54,6 @@ def get_cardiac_metrics_by_bbi(bbi: np.ndarray) -> tuple[float, float, float, fl
 
 
 def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd.DataFrame:
-
     df = df_hr.copy()
 
     # (gestisce stringhe 'None' o spazi)
@@ -88,32 +87,18 @@ def clean_cardiac_timeline(df_hr: pd.DataFrame, max_rel_dev: float = 0.20) -> pd
     df['hrv'] = df['bbi_list'].apply(lambda lst: float(np.mean(lst)) if lst else np.nan)
     df = df.dropna(subset=['hr', 'hrv'], how='all').reset_index(drop=True)
 
+    # Calcolo incrociato dei valori validi (hr <-> hrv)
     valid_hr = df['hr'].where((df['hr'] >= 40) & (df['hr'] <= 214))
     valid_hrv = df['hrv'].where((df['hrv'] >= 280) & (df['hrv'] <= 1500))
 
     df['hr'] = valid_hr.fillna(60000.0 / valid_hrv).astype(np.float64)
     df['hrv'] = valid_hrv.fillna(60000.0 / valid_hr)
 
-    # Riempie bbi_list da hr SOLO se la riga non era un buffer congelato (es. vecchi CSV scalari)
+    # Riempie bbi_list da hrv SOLO se la riga non era un buffer congelato
     df['bbi_list'] = [
         lst if len(lst) > 0
         else ([] if stale else ([float(hrv_val)] if pd.notna(hrv_val) else []))
         for lst, stale, hrv_val in zip(df['bbi_list'], df['is_stale_bbi'], df['hrv'])
-    ]
-
-    # Scarta righe iniziali/finali completamente prive di entrambi i segnali
-    df = df.dropna(subset=['hr', 'hrv'], how='all').reset_index(drop=True)
-
-    # Calcolo incrociato dei None singoli (hr <-> hrv)
-    valid_hr = df['hr'].where((df['hr'] >= 40) & (df['hr'] <= 214))
-    valid_hrv = df['hrv'].where((df['hrv'] >= 280) & (df['hrv'] <= 1500))
-
-    df['hr'] = valid_hr.fillna(60000.0 / valid_hrv).astype(np.float64)
-    df['hrv'] = valid_hrv.fillna(60000.0 / valid_hr)
-
-    df['bbi_list'] = [
-        lst if len(lst) > 0 else ([float(hrv_val)] if pd.notna(hrv_val) else [])
-        for lst, hrv_val in zip(df['bbi_list'], df['hrv'])
     ]
 
     # Rilevamento outlier su hrv (artefatti da movimento / battiti mancati)
