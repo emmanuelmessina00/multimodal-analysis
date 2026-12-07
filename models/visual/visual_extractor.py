@@ -159,7 +159,7 @@ class VisualEmotionExtractor:
             cap.release()
             offset += n_frames / fps
         flush()
-        self.geometry_extractor.close()
+
         rows = []
         neutral_idx = EMOTION_CLASSES.index("neutral")
 
