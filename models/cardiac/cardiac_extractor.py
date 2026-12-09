@@ -175,15 +175,17 @@ def load_cardiac_folder(
         df = df.rename(columns={
             "x_hrv_0_1": "hrv",
             "Hrv (ms)": "hrv",
-            "heart_rate": "hr",
             "x_exception_0_6": "exception",
         })
-        if "hr" not in df.columns and "Hr (bpm)" in df.columns:
-            df = df.rename(columns={"Hr (bpm)": "hr"})
-        elif "Hr (bpm)" in df.columns:
-            df["hr"] = pd.to_numeric(df["hr"], errors="coerce").fillna(
-                pd.to_numeric(df["Hr (bpm)"], errors="coerce")
-            )
+        for alt_hr in ("heart_rate", "Hr (bpm)"):
+            if alt_hr in df.columns:
+                if "hr" not in df.columns:
+                    df = df.rename(columns={alt_hr: "hr"})
+                else:
+                    df["hr"] = pd.to_numeric(df["hr"], errors="coerce").fillna(
+                        pd.to_numeric(df[alt_hr], errors="coerce")
+                    )
+                    df = df.drop(columns=[alt_hr])
 
         if {"timestamp", "hr"} <= set(df.columns) and not df.empty:
             df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True, errors="coerce").dt.tz_convert(CST)
