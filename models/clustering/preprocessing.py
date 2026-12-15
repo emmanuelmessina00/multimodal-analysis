@@ -60,9 +60,7 @@ META_COLS = [
 ]
 
 
-def prepare_eda_profile_report(
-    df: pd.DataFrame | None = None,
-    csv_path: str = DEFAULT_CSV_PATH,
+def prepare_eda_profile_report(df: pd.DataFrame | None = None, csv_path: str = DEFAULT_CSV_PATH,
     out_path: str = os.path.join(
         PROJECT_ROOT, "data", "processed", "clustering", "eda_report.html"
     ),
@@ -80,18 +78,15 @@ def prepare_eda_profile_report(
     ).to_file(out_path)
 
 
-def prepare_cluster_dataset(
-    df: pd.DataFrame,
-    within_participant: bool = True,
-    clip_quantiles: tuple[float, float] = (0.01, 0.99),
-) -> tuple[
-    np.ndarray,
-    pd.DataFrame,
-    list[str],
-    list[int],
-    list[int],
-    StandardScaler,
-]:
+def prepare_cluster_dataset(df: pd.DataFrame, within_participant: bool = True,clip_quantiles: tuple[float, float] = (0.01, 0.99),) \
+        -> tuple[
+            np.ndarray,
+            pd.DataFrame,
+            list[str],
+            list[int],
+            list[int],
+            StandardScaler,
+        ]:
     """
     Prepara la matrice multimodale X per baseline e Bimodal AE + IDEC:
     1. Imputa i NaN senza eliminare finestre dalla sequenza temporale
@@ -175,35 +170,4 @@ def get_cluster_dataset(
 
 
 if __name__ == "__main__":
-    for wp in (False, True):
-        X, meta, kept, c_idx, v_idx, _ = get_cluster_dataset(
-            within_participant=wp
-        )
-        print(
-            f"\n[within_participant={wp}] X={X.shape} | NaN={np.isnan(X).sum()} |"
-            f" card_idx={c_idx} | visual_idx={len(v_idx)} cols"
-        )
-        check = pd.DataFrame({
-            "participant_id": meta["participant_id"],
-            "ear_mean": X[:, kept.index("ear_mean")],
-            "brow_raise_mean": X[:, kept.index("brow_raise_mean")],
-        })
-        print(check.groupby("participant_id").mean().round(4))
-
-    # Profiling del dataset processato (within_participant=True) + ID di controllo
-    processed_df = pd.concat(
-        [
-            pd.DataFrame(X, columns=kept),
-            meta[["participant_id", "session_id", "match_id"]],
-        ],
-        axis=1,
-    )
-    out_processed = os.path.join(
-        PROJECT_ROOT, "data", "processed", "clustering", "eda_report_processed.html"
-    )
-    prepare_eda_profile_report(
-        df=processed_df,
-        out_path=out_processed,
-        title="Processed Multimodal Dataset EDA (691 x 18, within-participant)",
-    )
-    print(f"\n[OK] Report processato salvato in: {out_processed}")
+    pass
