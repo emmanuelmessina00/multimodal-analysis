@@ -178,3 +178,7 @@ data/video
 checkpoints/*
 !checkpoints/.gitkeep
 configs/*
+configs/sessions_dropbox.json
+configs/sessions_all.json
+multimodal_analysis.ipynb
+data/processed/*.csv
