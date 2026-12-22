@@ -182,3 +182,4 @@ configs/sessions_dropbox.json
 configs/sessions_all.json
 multimodal_analysis.ipynb
 data/processed/*.csv
+debug_yolo_sad/
